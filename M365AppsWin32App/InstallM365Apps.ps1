@@ -24,15 +24,15 @@
         1.2.0 - (2022-23-11) Moved from ODT download to Evergreen url for setup.exe 
         1.2.1 - (2022-01-12) Adding function to validate signing on downloaded setup.exe
 #>
-#region parameters
+
 [CmdletBinding()]
 param (
     [Parameter(Mandatory = $false)]
     [string]$XMLUrl,
     [switch]$Uninstall
 )
-#endregion parameters
-#Region Functions
+
+#Region Helper Functions
 function Write-Log()
 {
     [CmdletBinding()]
@@ -364,76 +364,74 @@ function Write-Log()
 function Test-OfficeIsInstalled()
 {
     [CmdletBinding()]
-    param()
-    $RegistryKeys = Get-ChildItem -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
-    $M365Apps = "Microsoft 365"
-    $M365AppsCheck = $RegistryKeys | Get-ItemProperty | Where-Object { $_.DisplayName -match $M365Apps }
+    param(
+        [string]$registryPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        [string]$appString = "Microsoft 365"
+    )
+    $functionName = $MyInvocation.MyCommand.Name
+    $RegistryKeys = Get-ChildItem -Path $registryPath
+    $M365AppsCheck = $RegistryKeys | Get-ItemProperty | Where-Object { $_.DisplayName -match $appString }
+    Write-Verbose "[$functionName] Checking for installed applications matching '$appString' in registry path '$registryPath'"
+    write-log -logFile $logFile -module $functionName -Message "Checking for installed applications matching '$appString' in registry path '$registryPath'"
     if ($M365AppsCheck)
     {
         Write-Output "Microsoft 365 Apps Detected"
+        Write-Verbose "[$functionName] Microsoft 365 Apps Detected"
+        write-log -LogFile $logFile -Module $functionName -Message "Microsoft 365 Apps Detected"
         return $true
     }
     else
     {
-        Write-LogEntry -Value "Microsoft 365 Apps not detected" -Severity 2
+        Write-Verbose "[$functionName] Microsoft 365 Apps Not Detected" 
+        write-log -LogFile $logFile -Module $functionName -Message "Microsoft 365 Apps Not Detected"                                
         return $false
     }
 }
 
 function Start-DownloadFile()
 {
+    [CmdletBinding()    ]
     param(
         [parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]
         [string]$URL,
-
         [parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]
         [string]$Path,
-
         [parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]
         [string]$Name
     )
-    begin
+    $functionName = $MyInvocation.MyCommand.Name
+    Write-Output "[ACTION] Starting download of $Name from $URL to $Path"
+    write-log -logFile $logFile -module $functionName -Message ("Starting download of $Name from $URL to $Path") -LogLevel Information
+    $WebClient = New-Object -TypeName System.Net.WebClient
+    try
     {
-        Write-Output "[ACTION] Starting download of $Name from $URL to $Path"
-        # Logging download start
-        Write-Log -Message ("Starting download of $Name from $URL to $Path") -LogFile $LogFile -Module $ModuleName -LogLevel Information
-        $WebClient = New-Object -TypeName System.Net.WebClient
-    }
-    process
-    {
-        try
+        # Create path if it doesn't exist
+        if (-not(Test-Path -Path $Path))
         {
-            # Create path if it doesn't exist
-            if (-not(Test-Path -Path $Path))
-            {
-                Write-Output "[ACTION] Path $Path does not exist, creating it"
-                Write-Log -Message ("Path $Path does not exist, creating it") -LogFile $LogFile -Module $ModuleName -LogLevel Debug
-                New-Item -Path $Path -ItemType Directory -Force | Out-Null
-            }
-            # Start download of file
-            Write-Output "[ACTION] Downloading $Name to $Path"
-            Write-Log -Message ("Downloading $Name to $Path") -LogFile $LogFile -Module $ModuleName -LogLevel Information
-            $WebClient.DownloadFile($URL, (Join-Path -Path $Path -ChildPath $Name))
-            Write-Output "[SUCCESS] Download of $Name completed successfully."
-            Write-Log -Message ("Download of $Name completed successfully.") -LogFile $LogFile -Module $ModuleName -LogLevel Information
+            Write-Output "[ACTION] Path $Path does not exist, creating it"
+            Write-Log -Message ("Path $Path does not exist, creating it") -LogFile $LogFile -Module $functionName
+            New-Item -Path $Path -ItemType Directory -Force | Out-Null
         }
-        catch
-        {
-            Write-Output "[ERROR] Failed to download $($Name): $($_.Exception.Message)"
-            Write-Log -Message ('Failed to download ' + $Name + ': ' + $_.Exception.Message) -LogFile $LogFile -Module $ModuleName -LogLevel Error
-            throw
-        }
+        # Start download of file
+        Write-Output "[ACTION] Downloading $Name to $Path"
+        Write-Log -Message ("Downloading $Name to $Path") -LogFile $LogFile -Module $functionName -LogLevel Information
+        $WebClient.DownloadFile($URL, (Join-Path -Path $Path -ChildPath $Name))
+        Write-Output "[SUCCESS] Download of $Name completed successfully."
+        Write-Log -Message ("Download of $Name completed successfully.") -LogFile $LogFile -Module $functionName -LogLevel Information
     }
-    end
+    catch
     {
-        Write-Output "[ACTION] Disposing WebClient for $Name"
-        # Dispose of the WebClient object
-        Write-Log -Message ("Disposing WebClient for $Name") -LogFile $LogFile -Module $ModuleName -LogLevel Debug
-        $WebClient.Dispose()
+        Write-Output "[ERROR] Failed to download $($Name): $($_.Exception.Message)"
+        Write-Log -Message ('Failed to download ' + $Name + ': ' + $_.Exception.Message) -LogFile $LogFile -Module $functionName -LogLevel Error
+        throw
     }
+    Write-Output "[ACTION] Disposing WebClient for $Name"
+    # Dispose of the WebClient object
+    Write-Log -Message ("Disposing WebClient for $Name") -LogFile $LogFile -Module $functionName 
+    $WebClient.Dispose()
 }
 
 function Invoke-FileCertVerification()
@@ -443,76 +441,77 @@ function Invoke-FileCertVerification()
         [ValidateNotNullOrEmpty()]
         [string]$FilePath
     )
+    $functionName = $MyInvocation.MyCommand.Name
     Write-Output "[ACTION] Verifying setup file signature for $FilePath"
-    Write-Log -Message ("Verifying setup file signature for $FilePath") -LogFile $LogFile -Module $ModuleName -LogLevel Information
+    Write-Log -Message ("Verifying setup file signature for $FilePath") -LogFile $LogFile -Module $functionName -LogLevel Information
     try
     {
         $Cert = (Get-AuthenticodeSignature -FilePath $FilePath).SignerCertificate
         $CertStatus = (Get-AuthenticodeSignature -FilePath $FilePath).Status
         Write-Output "[INFO] Certificate status: $CertStatus"
-        Write-Log -Message ("Certificate status: $CertStatus") -LogFile $LogFile -Module $ModuleName -LogLevel Debug
+        Write-Log -Message ("Certificate status: $CertStatus") -LogFile $LogFile -Module $functionName -LogLevel Debug
         if ($Cert)
         {
             Write-Output "[INFO] Certificate subject: $($Cert.Subject)"
             Write-Output "[INFO] Certificate issuer: $($Cert.Issuer)"
             Write-Output "[INFO] Certificate valid from: $($Cert.NotBefore) to $($Cert.NotAfter)"
-            Write-Log -Message ("Certificate subject: $($Cert.Subject)") -LogFile $LogFile -Module $ModuleName -LogLevel Debug
-            Write-Log -Message ("Certificate issuer: $($Cert.Issuer)") -LogFile $LogFile -Module $ModuleName -LogLevel Debug
-            Write-Log -Message ("Certificate valid from: $($Cert.NotBefore) to $($Cert.NotAfter)") -LogFile $LogFile -Module $ModuleName -LogLevel Debug
+            Write-Log -Message ("Certificate subject: $($Cert.Subject)") -LogFile $LogFile -Module $functionName 
+            Write-Log -Message ("Certificate issuer: $($Cert.Issuer)") -LogFile $LogFile -Module $functionName
+            Write-Log -Message ("Certificate valid from: $($Cert.NotBefore) to $($Cert.NotAfter)") -LogFile $LogFile -Module $functionName 
             if ($cert.Subject -match "O=Microsoft Corporation" -and $CertStatus -eq "Valid")
             {
                 Write-Output "[SUCCESS] Certificate is valid and signed by Microsoft"
-                Write-Log -Message ("Certificate is valid and signed by Microsoft") -LogFile $LogFile -Module $ModuleName -LogLevel Information
+                Write-Log -Message ("Certificate is valid and signed by Microsoft") -LogFile $LogFile -Module $functionName -LogLevel Information
                 $chain = New-Object -TypeName System.Security.Cryptography.X509Certificates.X509Chain
                 $chain.Build($cert) | Out-Null
                 $RootCert = $chain.ChainElements | ForEach-Object {$_.Certificate} | Where-Object {$PSItem.Subject -match "CN=Microsoft Root"}
                 if (-not [string ]::IsNullOrEmpty($RootCert))
                 {
                     Write-Output "[SUCCESS] Certificate chain verified to Microsoft Root: $($RootCert.Subject)"
-                    Write-Log -Message ("Certificate chain verified to Microsoft Root: $($RootCert.Subject)") -LogFile $LogFile -Module $ModuleName -LogLevel Information
+                    Write-Log -Message ("Certificate chain verified to Microsoft Root: $($RootCert.Subject)") -LogFile $LogFile -Module $functionName -LogLevel Information
                     $TrustedRoot = Get-ChildItem -Path "Cert:\\LocalMachine\\Root" -Recurse | Where-Object { $PSItem.Thumbprint -eq $RootCert.Thumbprint}
                     if (-not [string]::IsNullOrEmpty($TrustedRoot))
                     {
                         Write-Output "[SUCCESS] Verified setupfile signed by : $($Cert.Issuer)"
-                        Write-Log -Message ("Verified setupfile signed by : $($Cert.Issuer)") -LogFile $LogFile -Module $ModuleName -LogLevel Information
+                        Write-Log -Message ("Verified setupfile signed by : $($Cert.Issuer)") -LogFile $LogFile -Module $functionName -LogLevel Information
                         return $True
                     }
                     else
                     {
                         Write-Output "[ERROR] No trust found to root cert - aborting"
-                        Write-Log -Message ("No trust found to root cert - aborting") -LogFile $LogFile -Module $ModuleName -LogLevel Error
+                        Write-Log -Message ("No trust found to root cert - aborting") -LogFile $LogFile -Module $functionName -LogLevel Error
                         return $False
                     }
                 }
                 else
                 {
                     Write-Output "[ERROR] Certificate chain not verified to Microsoft - aborting"
-                    Write-Log -Message ("Certificate chain not verified to Microsoft - aborting") -LogFile $LogFile -Module $ModuleName -LogLevel Error
+                    Write-Log -Message ("Certificate chain not verified to Microsoft - aborting") -LogFile $LogFile -Module $functionName -LogLevel Error
                     return $False
                 }
             }
             else
             {
                 Write-Output "[ERROR] Certificate not valid or not signed by Microsoft - aborting"
-                Write-Log -Message ("Certificate not valid or not signed by Microsoft - aborting") -LogFile $LogFile -Module $ModuleName -LogLevel Error
+                Write-Log -Message ("Certificate not valid or not signed by Microsoft - aborting") -LogFile $LogFile -Module $functionName -LogLevel Error
                 return $False
             }
         }
         else
         {
             Write-Output "[ERROR] Setup file not signed - aborting"
-            Write-Log -Message ("Setup file not signed - aborting") -LogFile $LogFile -Module $ModuleName -LogLevel Error
+            Write-Log -Message ("Setup file not signed - aborting") -LogFile $LogFile -Module $functionName -LogLevel Error
             return $False
         }
     }
     catch
     {
         Write-Output "[ERROR] Exception during file certificate verification: $($_.Exception.Message)"
-        Write-Log -Message ('Exception during file certificate verification: ' + $_.Exception.Message) -LogFile $LogFile -Module $ModuleName -LogLevel Error
+        Write-Log -Message ('Exception during file certificate verification: ' + $_.Exception.Message) -LogFile $LogFile -Module $functionName -LogLevel Error
         return $False
     }
 }
-#Endregion Functions
+#Endregion Helper Functions
 
 #Region Initialisations
 $installationPath = "$env:TEMP\odt"
@@ -524,7 +523,7 @@ $installationFile = "install.xml"
 $uninstallationFile = "uninstall.xml"
 #Endregion Initialisations
 
-#Initate Install
+#region Initiate Install
 # Log script start
 Write-Log -LogFile $LogFile -StartLogging
 Write-Log -Message "Script started. Initiating Office setup process." -LogFile $LogFile -Module $ModuleName -LogLevel Information
@@ -554,6 +553,7 @@ if (Test-Path $installationPath)
         Write-Log -Message ('Failed to clean up ' + $installationPath + ': ' + $_.Exception.Message) -LogFile $LogFile -Module $ModuleName -LogLevel Error
     }
 }
+#endregion Initiate Install
 
 # Create new setup folder
 try
@@ -571,9 +571,9 @@ catch
     exit 1
 }
 
+# Download latest Office setup.exe
 try
 {
-    # Download latest Office setup.exe
     $SetupEverGreenURL = "https://officecdn.microsoft.com/pr/wsus/setup.exe"
     Write-Output "[ACTION] Attempting to download latest Office setup executable from $SetupEverGreenURL"
     Write-Log -Message "Attempting to download latest Office setup executable from $SetupEverGreenURL" -LogFile $LogFile -Module $ModuleName -LogLevel Information
